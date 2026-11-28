@@ -39,7 +39,7 @@ cargo run -p vres-cli -- --help
 
 ## Cada fase termina verde
 
-Compila, pasan todas las verificaciones de arriba, se actualizan `CHANGELOG.md`, `docs/ROADMAP.md` y el README si corresponde, se hace commit, se crea el tag `vX.Y.Z` (misma versión en `Cargo.toml` y `package.json`) y el workflow `Release` publica el instalador. No se empieza una fase con la anterior a medias.
+Compila, pasan todas las verificaciones de arriba, se actualizan `CHANGELOG.md`, `docs/ROADMAP.md` y el README si corresponde, se hace commit, se crea el tag `vX.Y.Z` (misma versión en `Cargo.toml` y `package.json`) y el workflow `Release` publica el instalador y lo anuncia en Discord (escribir antes `docs/anuncios/vX.Y.Z.md` en inglés y español; ver `docs/anuncios/README.md`). No se empieza una fase con la anterior a medias.
 
 ## Estilo
 

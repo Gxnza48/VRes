@@ -65,3 +65,11 @@ jobs:
           }
           $lines | Set-Content -Path SHA256SUMS.txt -Encoding ascii
           gh release upload "${{ github.ref_name }}" target/release/vres-cli.exe SHA256SUMS.txt --clobber
+
+      # Anuncio en #announcements de Discord con @Member, en inglés y español.
+      # Usa docs/anuncios/<tag>.md si existe; si no, las viñetas del CHANGELOG.
+      # Sin el secreto DISCORD_WEBHOOK_URL no hace nada.
+      - name: Anunciar en Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: node scripts/discord-announce.mjs ${{ github.ref_name }}
