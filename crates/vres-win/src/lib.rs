@@ -21,6 +21,7 @@ pub mod error;
 pub mod gamma;
 pub mod identify;
 pub mod keyboard;
+pub mod lodprobe;
 pub mod mag;
 pub mod modes;
 pub mod nvdrs;

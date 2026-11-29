@@ -49,8 +49,8 @@ pub fn status() -> Report {
     )
 }
 
-/// `vres-cli potato set LEVEL`: pone el nivel en ROB RUN.
-pub fn set(level: &str) -> Report {
+/// `vres-cli potato set LEVEL [--game ID]`: pone el nivel en un juego (ROB RUN por defecto).
+pub fn set(level: &str, game_id: &str, exe: Option<&str>) -> Report {
     let level = match level {
         "off" => PotatoLevel::Off,
         "low" => PotatoLevel::Low,
@@ -62,9 +62,26 @@ pub fn set(level: &str) -> Report {
             );
         }
     };
-    let Some(game) = potato::games().into_iter().next() else {
-        return Report::fail(json!({ "ok": false }), "No hay juegos con potato.");
+    let Some(game) = potato::games().into_iter().find(|game| game.id == game_id) else {
+        return Report::fail(
+            json!({ "ok": false, "error": "unknown game" }),
+            format!("Juego desconocido: {game_id}."),
+        );
     };
+    if let Some(exe) = exe {
+        // Perfil propio de prueba, para no mezclarlo con el del juego.
+        let wanted: Vec<nvdrs::SettingValue> = potato::values(level)
+            .into_iter()
+            .map(|(id, value)| nvdrs::SettingValue { id, value })
+            .collect();
+        return match nvdrs::write(exe, "VRes - LOD test", &wanted) {
+            Ok(_) => Report::ok(json!({ "ok": true }), format!("{exe}: {level:?}")),
+            Err(error) => Report::fail(
+                json!({ "ok": false, "error": error.to_string() }),
+                error.to_string(),
+            ),
+        };
+    }
     match nvdrs::potato_apply(&game, level) {
         Ok(()) => {
             let status = nvdrs::potato_status(&game);

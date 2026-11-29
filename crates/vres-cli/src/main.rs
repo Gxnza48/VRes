@@ -264,8 +264,16 @@ enum FgCommand {
 enum PotatoCommand {
     /// Muestra qué nivel está puesto en cada juego (no cambia nada).
     Status,
-    /// Pone un nivel en ROB RUN: off, low o potato.
-    Set { level: String },
+    /// Pone un nivel en un juego (robrun, fortnite o fivem): off, low o potato.
+    Set {
+        level: String,
+        /// Juego: robrun (por defecto), fortnite o fivem.
+        #[arg(long, default_value = "robrun")]
+        game: String,
+        /// Otro ejecutable en vez del juego (para pruebas, p. ej. `vres-cli.exe`).
+        #[arg(long)]
+        exe: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -407,6 +415,13 @@ enum RampCommand {
 
 #[derive(Debug, Subcommand)]
 enum ProbeCommand {
+    /// Dibuja con DirectX 11 una textura de colores por nivel y muestra qué
+    /// nivel usa cada placa: si el driver fuerza un LOD bias, sale uno más chico.
+    TextureLod {
+        /// Índice DXGI de la placa. Por defecto, todas.
+        #[arg(long)]
+        adapter: Option<u32>,
+    },
     /// Qué tan lejos de la identidad acepta Windows una rampa.
     RampLimits {
         /// Pantalla. Por defecto, todas.
@@ -520,6 +535,7 @@ fn run(command: Command) -> Report {
             hold(hold_ms),
         ),
         Command::Ramp(RampCommand::Reset { display }) => hw::ramp_reset(display.as_deref()),
+        Command::Probe(ProbeCommand::TextureLod { adapter }) => hw::probe_texture_lod(adapter),
         Command::Probe(ProbeCommand::RampLimits { display }) => {
             hw::probe_ramp_limits(display.as_deref())
         }
@@ -580,7 +596,9 @@ fn run(command: Command) -> Report {
             foreground::watch(Duration::from_secs(seconds.clamp(1, 600)))
         }
         Command::Potato(PotatoCommand::Status) => potato::status(),
-        Command::Potato(PotatoCommand::Set { level }) => potato::set(&level),
+        Command::Potato(PotatoCommand::Set { level, game, exe }) => {
+            potato::set(&level, &game, exe.as_deref())
+        }
         Command::Share(ShareCommand::Decode { code }) => share::decode(&code),
         Command::Share(ShareCommand::Presets) => share::presets(),
         Command::Share(ShareCommand::Encode { look, crosshair }) => {

@@ -146,6 +146,12 @@ Con **F2**, VRes ya ofrece gratis todo lo que la competencia ofrece en su plan g
 - [x] Pestaña FPS: preset «máximo FPS» para ROB RUN en su archivo de ajustes (juego cerrado, valores de su menú) con restauración
 - [ ] A ojo: los FPS suben en ROB RUN y «Restaurar mis ajustes» devuelve todo
 
+## v0.12 — Potato para Fortnite y FiveM
+
+- [x] Potato (LOD Bias del driver de NVIDIA) para Fortnite (DirectX 11 o modo Rendimiento) y FiveM, con un perfil propio por juego
+- [x] Las builds nuevas de FiveM se toman del proceso abierto al aplicar
+- [ ] A ojo: las texturas se ven planas en Fortnite (DX11) y en FiveM tras reabrirlos
+
 ## F9 — Control desde el celular (descartada)
 
 Se decidió no hacerla: VRes no abre ningún servidor ni puerto.

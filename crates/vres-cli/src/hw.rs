@@ -592,3 +592,61 @@ pub fn selftest(layers: &[String]) -> Report {
         Report::fail(value, text)
     }
 }
+
+/// `vres-cli probe texture-lod`: qué nivel de textura dibuja cada placa.
+pub fn probe_texture_lod(only: Option<u32>) -> Report {
+    use vres_win::lodprobe;
+    let mut results = Vec::new();
+    let mut text = String::new();
+    for adapter in lodprobe::adapters() {
+        if only.is_some_and(|index| index != adapter.index) {
+            continue;
+        }
+        let vendor = match adapter.vendor_id {
+            0x10DE => "nvidia",
+            0x1002 => "amd",
+            0x8086 => "intel",
+            _ => "other",
+        };
+        match lodprobe::run(adapter.index) {
+            Ok(samples) => {
+                text.push_str(&format!(
+                    "[{}] {} ({vendor})
+",
+                    adapter.index, adapter.name
+                ));
+                let list: Vec<Value> = samples
+                    .iter()
+                    .map(|sample| {
+                        text.push_str(&format!(
+                            "    {:?}: nivel {} (rgb {:?})
+",
+                            sample.filter, sample.level, sample.rgb
+                        ));
+                        json!({
+                            "filter": format!("{:?}", sample.filter).to_lowercase(),
+                            "level": sample.level,
+                            "rgb": sample.rgb,
+                        })
+                    })
+                    .collect();
+                results.push(json!({
+                    "index": adapter.index,
+                    "name": adapter.name,
+                    "vendor": vendor,
+                    "samples": list,
+                }));
+            }
+            Err(error) => {
+                text.push_str(&format!(
+                    "[{}] {}: {error}
+",
+                    adapter.index, adapter.name
+                ));
+                results
+                    .push(json!({ "index": adapter.index, "name": adapter.name, "error": error }));
+            }
+        }
+    }
+    Report::ok(json!({ "ok": true, "adapters": results }), text)
+}

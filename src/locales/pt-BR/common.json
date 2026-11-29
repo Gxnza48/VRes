@@ -796,10 +796,14 @@
     "legacy": "Seu driver da NVIDIA é de uma placa antiga e pode ignorar o ajuste do driver. Por isso o VRes também reduz o limite de texturas nas configurações do jogo: escolha o nível com o jogo fechado e não mude as texturas no menu de gráficos dele.",
     "how": {
       "title": "Como funciona",
-      "driver": "Muda o «LOD Bias» das texturas no perfil do jogo no driver da NVIDIA. Funciona em jogos DirectX 11, como ROB RUN.",
+      "driver": "Muda o «LOD Bias» das texturas no perfil do jogo no driver da NVIDIA. Funciona em jogos DirectX 11: ROB RUN, FiveM e Fortnite em DirectX 11 ou modo Desempenho.",
       "admin": "O driver pede permissão de administrador para salvar: o Windows mostra um aviso cada vez que você muda o nível.",
       "hybrid": "Em notebooks com duas placas, o jogo tem que usar a NVIDIA (Configurações do Windows › Tela › Gráficos).",
       "undo": "Fica salvo mesmo se você fechar o VRes. Para voltar, escolha «Normal»."
+    },
+    "notes": {
+      "fortnite": "No Fortnite escolha DirectX 11 ou o modo Desempenho (Configurações › Vídeo › Modo de renderização): no DirectX 12 o driver não consegue baixar as texturas. O Fortnite usa Easy Anti-Cheat e a Epic pode considerar isso uma vantagem: o risco de punição é seu.",
+      "fivem": "O FiveM roda o GTA V em DirectX 11, então funciona direto. Cada servidor tem suas regras e alguns punem gráficos potato: confira antes. Se o seu servidor usa uma versão do jogo muito nova, escolha o nível com o FiveM aberto para o VRes detectá-la."
     }
   },
   "partner": {

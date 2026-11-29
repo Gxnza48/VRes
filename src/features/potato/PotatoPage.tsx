@@ -116,6 +116,12 @@ export function PotatoPage() {
                   {t("potato.restart")}
                 </p>
               )}
+              {(status.game.id === "fortnite" || status.game.id === "fivem") && (
+                <p className="flex items-start gap-2 text-xs text-warning">
+                  <ShieldAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                  {t(`potato.notes.${status.game.id}`)}
+                </p>
+              )}
               {status.custom && <p className="text-xs text-warning">{t("potato.custom")}</p>}
               {status.legacy && <p className="text-xs text-muted">{t("potato.legacy")}</p>}
             </CardContent>

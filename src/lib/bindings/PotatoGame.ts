@@ -11,4 +11,9 @@ id: string, name: string,
 /**
  * Ejecutable que dibuja (no el lanzador del anti-cheat).
  */
-executable: string, };
+executable: string, 
+/**
+ * Otros nombres del mismo juego (variantes por anti-cheat o por versión):
+ * el nivel se pone en todos.
+ */
+aliases: Array<string>, };

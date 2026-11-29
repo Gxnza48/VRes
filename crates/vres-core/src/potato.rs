@@ -35,6 +35,17 @@ pub const ALL_SETTINGS: [u32; 6] = [
 /// Nombre del perfil que crea VRes si el juego no tiene uno en el driver.
 pub const PROFILE_NAME: &str = "VRes - Potato";
 
+/// Perfil propio de cada juego: si dos juegos compartieran perfil, cambiar el
+/// nivel de uno cambiaría el del otro. ROB RUN conserva el nombre original
+/// (los que ya lo usaban no quedan con un perfil huérfano).
+pub fn profile_name(game: &PotatoGame) -> String {
+    if game.id == "robrun" {
+        PROFILE_NAME.to_owned()
+    } else {
+        format!("{PROFILE_NAME} ({})", game.name)
+    }
+}
+
 /// Cuánto se aplanan las texturas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -59,15 +70,71 @@ pub struct PotatoGame {
     pub name: String,
     /// Ejecutable que dibuja (no el lanzador del anti-cheat).
     pub executable: String,
+    /// Otros nombres del mismo juego (variantes por anti-cheat o por versión):
+    /// el nivel se pone en todos.
+    #[serde(default)]
+    pub aliases: Vec<String>,
 }
 
-/// Juegos con potato de fábrica (DirectX 11: el driver respeta el LOD Bias).
+impl PotatoGame {
+    /// El ejecutable principal y sus otros nombres.
+    pub fn executables(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.executable.as_str()).chain(self.aliases.iter().map(String::as_str))
+    }
+}
+
+/// Versiones del juego con las que FiveM arranca GTA V (`FiveM_b<versión>_GTAProcess.exe`).
+const FIVEM_BUILDS: [u32; 14] = [
+    2060, 2189, 2372, 2545, 2612, 2699, 2802, 2944, 3095, 3258, 3323, 3407, 3570, 3717,
+];
+
+/// Juegos con potato de fábrica. El driver solo respeta el LOD Bias en
+/// DirectX 11 (o anterior): en Fortnite hace falta DirectX 11 o el modo
+/// Rendimiento; FiveM corre GTA V en DirectX 11.
 pub fn games() -> Vec<PotatoGame> {
-    vec![PotatoGame {
-        id: "robrun".into(),
-        name: "ROB RUN".into(),
-        executable: "ROB RUN.exe".into(),
-    }]
+    let fortnite = ["_EAC", "_EAC_EOS", "_BE"]
+        .iter()
+        .map(|suffix| format!("FortniteClient-Win64-Shipping{suffix}.exe"))
+        .collect();
+    let fivem = FIVEM_BUILDS
+        .iter()
+        .map(|build| format!("FiveM_b{build}_GTAProcess.exe"))
+        .collect();
+    vec![
+        PotatoGame {
+            id: "robrun".into(),
+            name: "ROB RUN".into(),
+            executable: "ROB RUN.exe".into(),
+            aliases: Vec::new(),
+        },
+        PotatoGame {
+            id: "fortnite".into(),
+            name: "Fortnite".into(),
+            executable: "FortniteClient-Win64-Shipping.exe".into(),
+            aliases: fortnite,
+        },
+        PotatoGame {
+            id: "fivem".into(),
+            name: "FiveM (GTA V)".into(),
+            executable: "FiveM_GTAProcess.exe".into(),
+            aliases: fivem,
+        },
+    ]
+}
+
+/// `true` si un proceso abierto es del juego aunque su nombre no esté en la
+/// lista (FiveM agrega builds nuevas: `FiveM_b<número>_GTAProcess.exe`).
+pub fn is_variant(game_id: &str, executable: &str) -> bool {
+    let exe = executable.to_ascii_lowercase();
+    match game_id {
+        "fivem" => exe.starts_with("fivem_") && exe.ends_with("_gtaprocess.exe"),
+        _ => false,
+    }
+}
+
+/// Solo ROB RUN tiene el respaldo por archivo de ajustes para drivers viejos.
+pub fn has_file_fallback(game_id: &str) -> bool {
+    game_id == "robrun"
 }
 
 /// Estado del potato de un juego.
@@ -215,6 +282,42 @@ mod tests {
             read_int(r#"{"global_texture_mipmap_limit":"x"}"#, MIPMAP_KEY),
             None
         );
+    }
+
+    #[test]
+    fn games_have_unique_executables() {
+        let all: Vec<String> = games()
+            .iter()
+            .flat_map(|game| {
+                game.executables()
+                    .map(str::to_ascii_lowercase)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut unique = all.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(all.len(), unique.len());
+        assert!(games().iter().any(|game| game.id == "fortnite"));
+        assert!(games().iter().any(|game| game.id == "fivem"));
+    }
+
+    #[test]
+    fn each_game_has_its_own_profile() {
+        let names: Vec<String> = games().iter().map(profile_name).collect();
+        assert_eq!(names[0], PROFILE_NAME);
+        let mut unique = names.clone();
+        unique.dedup();
+        assert_eq!(names.len(), unique.len());
+    }
+
+    #[test]
+    fn fivem_variants_cover_new_builds() {
+        assert!(is_variant("fivem", "FiveM_b9999_GTAProcess.exe"));
+        assert!(!is_variant("fivem", "FiveM.exe"));
+        assert!(!is_variant("fortnite", "FiveM_b3095_GTAProcess.exe"));
+        assert!(has_file_fallback("robrun"));
+        assert!(!has_file_fallback("fortnite"));
     }
 
     #[test]

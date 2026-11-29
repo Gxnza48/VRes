@@ -4,6 +4,13 @@ Todos los cambios importantes de VRes se documentan acá. El formato sigue [Keep
 
 ## [Sin publicar]
 
+## [0.12.0] - 2026-11-29
+
+### Agregado
+
+- **Potato para Fortnite y FiveM** (solo NVIDIA), en la pestaña Potato. Cada juego tiene su propio perfil en el driver, así que cambiar uno no toca a los otros. En Fortnite hace falta DirectX 11 o el modo Rendimiento (en DirectX 12 el driver no puede bajar las texturas). En FiveM se aplica a todas las versiones conocidas del juego y, si está abierto, también a la que esté usando. Fortnite tiene anti-cheat y muchos servidores de FiveM tienen reglas propias: bajar las texturas puede considerarse ventaja y el riesgo de sanción es de cada jugador.
+- `vres-cli potato set NIVEL --game robrun|fortnite|fivem` y `vres-cli probe texture-lod`, que mide en DirectX 11 si el driver está aplicando el LOD Bias.
+
 ## [0.11.0] - 2026-11-28
 
 ### Agregado

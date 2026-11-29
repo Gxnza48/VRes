@@ -421,7 +421,9 @@ pub fn potato_status(game: &vres_core::potato::PotatoGame) -> vres_core::potato:
                 game: game.clone(),
                 level,
                 custom,
-                legacy: driver_version().is_some_and(vres_core::potato::legacy_driver),
+                // El aviso de driver viejo solo sirve donde hay respaldo por archivo.
+                legacy: vres_core::potato::has_file_fallback(&game.id)
+                    && driver_version().is_some_and(vres_core::potato::legacy_driver),
             }
         }
         Err(_) => PotatoStatus {
@@ -439,10 +441,26 @@ pub fn potato_apply(
     game: &vres_core::potato::PotatoGame,
     level: vres_core::potato::PotatoLevel,
 ) -> WinResult<()> {
-    use vres_core::potato::{PROFILE_NAME, values};
+    use vres_core::potato::{profile_name, values};
     let wanted: Vec<SettingValue> = values(level)
         .into_iter()
         .map(|(id, value)| SettingValue { id, value })
         .collect();
-    write(&game.executable, PROFILE_NAME, &wanted).map(|_| ())
+    // Todos los nombres del juego, más las variantes que estén abiertas ahora
+    // (p. ej. una build nueva de FiveM que no está en la lista).
+    let mut executables: Vec<String> = game.executables().map(str::to_owned).collect();
+    for running in crate::process::process_names().into_values() {
+        if vres_core::potato::is_variant(&game.id, &running)
+            && !executables
+                .iter()
+                .any(|exe| exe.eq_ignore_ascii_case(&running))
+        {
+            executables.push(running);
+        }
+    }
+    let profile = profile_name(game);
+    for executable in &executables {
+        write(executable, &profile, &wanted)?;
+    }
+    Ok(())
 }
