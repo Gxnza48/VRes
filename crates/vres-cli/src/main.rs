@@ -85,6 +85,13 @@ struct Cli {
 enum Command {
     /// Indica si VRes está corriendo y si responde.
     Status,
+    /// Escalado por GPU de AMD en una pantalla: muestra el estado o lo cambia (on / off).
+    AmdScaling {
+        #[arg(long)]
+        display: String,
+        /// on u off; sin valor, solo muestra el estado.
+        state: Option<String>,
+    },
     /// Vuelve la pantalla a la normalidad (le pide a VRes que restaure todo).
     Reset,
     /// Cierra VRes restaurando todo y espera a que termine.
@@ -603,6 +610,9 @@ fn run(command: Command) -> Report {
         Command::Share(ShareCommand::Presets) => share::presets(),
         Command::Share(ShareCommand::Encode { look, crosshair }) => {
             share::encode(look.as_deref(), crosshair.as_deref())
+        }
+        Command::AmdScaling { display, state } => {
+            resolution::amd_scaling(&display, state.as_deref())
         }
         Command::Lut {
             code,

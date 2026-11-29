@@ -318,6 +318,11 @@ type AdlColorGet = unsafe extern "C" fn(
     *mut i32,
 ) -> i32;
 type AdlColorSet = unsafe extern "C" fn(*mut c_void, i32, i32, i32, i32) -> i32;
+/// `ADL2_DFP_GPUScalingEnable_Get` / `ADL2_Display_ImageExpansion_Get`: (soporte, actual, por defecto).
+type AdlTripleGet =
+    unsafe extern "C" fn(*mut c_void, i32, i32, *mut i32, *mut i32, *mut i32) -> i32;
+/// `ADL2_DFP_GPUScalingEnable_Set` / `ADL2_Display_ImageExpansion_Set`.
+type AdlIntSet = unsafe extern "C" fn(*mut c_void, i32, i32, i32) -> i32;
 
 unsafe extern "C" {
     fn malloc(size: usize) -> *mut c_void;
@@ -344,6 +349,11 @@ struct Adl {
     displays: AdlDisplays,
     color_get: AdlColorGet,
     color_set: AdlColorSet,
+    /// Escalado por GPU y modo «pantalla completa» (opcionales según el driver).
+    gpu_scaling_get: Option<AdlTripleGet>,
+    gpu_scaling_set: Option<AdlIntSet>,
+    expansion_get: Option<AdlTripleGet>,
+    expansion_set: Option<AdlIntSet>,
     /// Nombre GDI → (adaptador, pantalla) de ADL.
     located: HashMap<String, (i32, i32)>,
 }
@@ -378,6 +388,18 @@ impl Adl {
         let color_get: AdlColorGet = unsafe { typed(get(b"ADL2_Display_Color_Get\0")?) };
         // SAFETY: ver arriba.
         let color_set: AdlColorSet = unsafe { typed(get(b"ADL2_Display_Color_Set\0")?) };
+        // SAFETY: ver arriba (estas pueden faltar en drivers viejos).
+        let gpu_scaling_get: Option<AdlTripleGet> =
+            unsafe { typed_optional(get(b"ADL2_DFP_GPUScalingEnable_Get\0")) };
+        // SAFETY: ver arriba.
+        let gpu_scaling_set: Option<AdlIntSet> =
+            unsafe { typed_optional(get(b"ADL2_DFP_GPUScalingEnable_Set\0")) };
+        // SAFETY: ver arriba.
+        let expansion_get: Option<AdlTripleGet> =
+            unsafe { typed_optional(get(b"ADL2_Display_ImageExpansion_Get\0")) };
+        // SAFETY: ver arriba.
+        let expansion_set: Option<AdlIntSet> =
+            unsafe { typed_optional(get(b"ADL2_Display_ImageExpansion_Set\0")) };
 
         let mut context = null_mut();
         // SAFETY: `adl_alloc` vive toda la ejecución; 1 = solo adaptadores conectados.
@@ -393,8 +415,50 @@ impl Adl {
             displays,
             color_get,
             color_set,
+            gpu_scaling_get,
+            gpu_scaling_set,
+            expansion_get,
+            expansion_set,
             located: HashMap::new(),
         })
+    }
+
+    fn triple(&mut self, gdi_name: &str, get: Option<AdlTripleGet>) -> Option<(bool, bool)> {
+        let get = get?;
+        let (adapter, display) = self.locate(gdi_name)?;
+        let (mut support, mut current, mut default) = (0, 0, 0);
+        // SAFETY: contexto válido; los tres enteros viven durante la llamada.
+        let status = unsafe {
+            get(
+                self.context,
+                adapter,
+                display,
+                &mut support,
+                &mut current,
+                &mut default,
+            )
+        };
+        (status == ADL_OK).then_some((support != 0, current != 0))
+    }
+
+    fn set_int(
+        &mut self,
+        gdi_name: &str,
+        set: Option<AdlIntSet>,
+        api: &'static str,
+        value: i32,
+    ) -> WinResult<()> {
+        let set = set.ok_or(WinError::Unsupported("adl function"))?;
+        let (adapter, display) = self
+            .locate(gdi_name)
+            .ok_or(WinError::Unsupported("amd display index"))?;
+        // SAFETY: contexto válido; el driver valida el valor.
+        let status = unsafe { set(self.context, adapter, display, value) };
+        if status == ADL_OK {
+            Ok(())
+        } else {
+            Err(driver_error(api, status))
+        }
     }
 
     /// (adaptador, pantalla) de ADL para un nombre GDI.
@@ -587,4 +651,42 @@ impl DriverVibrance {
             GpuVendor::Intel | GpuVendor::Other => Err(WinError::Unsupported("vibrance backend")),
         }
     }
+}
+
+// ------------------------------------------------ escalado por GPU (AMD) ---
+
+/// Estado del escalado por GPU de AMD en una pantalla: `None` si no es AMD o el
+/// driver no lo expone. `(soportado, activado, pantalla completa)`.
+pub fn amd_gpu_scaling(gdi_name: &str) -> Option<(bool, bool, bool)> {
+    let mut adl = Adl::load()?;
+    let (support, on) = adl.triple(gdi_name, adl.gpu_scaling_get)?;
+    let full = adl
+        .triple(gdi_name, adl.expansion_get)
+        .is_some_and(|(_, full)| full);
+    Some((support, on, full))
+}
+
+/// Activa (o apaga) el escalado por GPU de AMD y, al activarlo, el modo
+/// «pantalla completa». Es el mismo interruptor de AMD Software (Pantalla ›
+/// Escalado por GPU): queda guardado en el driver. Con él, el driver ofrece
+/// resoluciones más bajas que la nativa y las estira la placa.
+pub fn set_amd_gpu_scaling(gdi_name: &str, on: bool) -> WinResult<()> {
+    let mut adl = Adl::load().ok_or(WinError::Unsupported("adl"))?;
+    adl.set_int(
+        gdi_name,
+        adl.gpu_scaling_set,
+        "ADL2_DFP_GPUScalingEnable_Set",
+        i32::from(on),
+    )?;
+    if on {
+        // «Pantalla completa» es lo que estira; si el driver no lo deja, igual
+        // queda el escalado por GPU activo.
+        let _ = adl.set_int(
+            gdi_name,
+            adl.expansion_set,
+            "ADL2_Display_ImageExpansion_Set",
+            1,
+        );
+    }
+    Ok(())
 }

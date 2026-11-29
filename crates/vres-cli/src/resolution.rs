@@ -115,7 +115,10 @@ fn request_for(display: &DisplayInfo, spec: &str, scaling: &str) -> Result<ModeR
         refresh_hz: mode.refresh_hz,
         scaling,
     };
-    if !is_listed(&listed, &request) {
+    // Con escalado por GPU se pueden probar resoluciones que el driver no lista
+    // (VRES_ALLOW_UNLISTED=1, solo para pruebas; hay que dar los Hz: 1720x1080@200).
+    let allow_unlisted = std::env::var_os("VRES_ALLOW_UNLISTED").is_some();
+    if !allow_unlisted && !is_listed(&listed, &request) {
         return Err(failure(
             format!("unlisted mode: {spec}"),
             "El monitor no lista ese modo (las resoluciones personalizadas llegan en la v1.0).",
@@ -234,6 +237,9 @@ pub fn mode_set(selector: &str, spec: &str, scaling: &str, hold: Duration, allow
     let apply_ms = ms(started.elapsed());
     let during_mode = modes::current_mode(&gdi).ok();
     let during_scaling = modes::scaling(&gdi).ok();
+    // Qué le llega de verdad al monitor: si el destino no es la nativa, escala el monitor.
+    let during_state = modes::scaled_state(&gdi).ok();
+    let native = modes::native_mode(&gdi);
     if applied.is_ok() {
         std::thread::sleep(hold);
     }
@@ -267,6 +273,10 @@ pub fn mode_set(selector: &str, spec: &str, scaling: &str, hold: Duration, allow
             "mode": during_mode.as_ref().map(mode_json),
             "scaling": during_scaling,
             "scalingAsRequested": scaling_ok,
+            "desktop": during_state.map(|s| format!("{}x{}", s.source.0, s.source.1)),
+            "signalToMonitor": during_state.map(|s| format!("{}x{}", s.target.0, s.target.1)),
+            "native": native.as_ref().map(mode_json),
+            "gpuScaled": during_state.zip(native.as_ref()).is_some_and(|(s, n)| s.target == (n.width, n.height) && s.source != s.target),
         },
         "reverted": {
             "ok": reverted.is_ok(),
@@ -652,6 +662,48 @@ pub fn hdr_set(selector: &str, enabled: bool, hold: Duration, allow: bool) -> Re
         display.friendly_name, during, after
     );
     if ok {
+        Report::ok(value, text)
+    } else {
+        Report::fail(value, text)
+    }
+}
+
+/// `vres-cli amd-scaling --display N [on|off]`.
+pub fn amd_scaling(selector: &str, state: Option<&str>) -> Report {
+    let display = match find_display(selector) {
+        Ok(display) => display,
+        Err(report) => return report,
+    };
+    if let Some(state) = state {
+        let on = match state {
+            "on" => true,
+            "off" => false,
+            other => return failure(format!("bad state: {other}"), "Usa on u off."),
+        };
+        if let Err(error) = vres_win::vibrance::set_amd_gpu_scaling(&display.gdi_name, on) {
+            return failure(error.to_string(), "AMD no aceptó el cambio de escalado.");
+        }
+        // El driver tarda un momento en ofrecer los modos nuevos.
+        std::thread::sleep(Duration::from_millis(1500));
+    }
+    let status = vres_win::vibrance::amd_gpu_scaling(&display.gdi_name);
+    let modes = modes::list_modes(&display.gdi_name);
+    let value = json!({
+        "ok": status.is_some(),
+        "display": display.friendly_name,
+        "supported": status.map(|s| s.0),
+        "gpuScaling": status.map(|s| s.1),
+        "fullPanel": status.map(|s| s.2),
+        "modes": modes.len(),
+        "has1440x1080": modes.iter().any(|m| m.width == 1440 && m.height == 1080),
+    });
+    let text = format!(
+        "{}: {:?} · {} modos",
+        display.friendly_name,
+        status,
+        modes.len()
+    );
+    if status.is_some() {
         Report::ok(value, text)
     } else {
         Report::fail(value, text)

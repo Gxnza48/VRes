@@ -152,6 +152,12 @@ Con **F2**, VRes ya ofrece gratis todo lo que la competencia ofrece en su plan g
 - [x] Las builds nuevas de FiveM se toman del proceso abierto al aplicar
 - [ ] A ojo: las texturas se ven planas en Fortnite (DX11) y en FiveM tras reabrirlos
 
+## v0.12.1 — Estirado por GPU
+
+- [x] La resolución estirada se aplica por CCD con la señal nativa al monitor (escala la placa, no el monitor); respaldo con el cambio de modo clásico
+- [x] Verificado a ojo: estira a pantalla completa sin bordes en la RTX 5060 (monitor externo) y en la Radeon 780M (panel interno)
+- [ ] Crear resoluciones que el driver no ofrece (1440×1080, 1720×1080…) desde la app: NVIDIA, AMD e Intel
+
 ## F9 — Control desde el celular (descartada)
 
 Se decidió no hacerla: VRes no abre ningún servidor ni puerto.

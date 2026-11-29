@@ -10,14 +10,14 @@ use vres_core::model::resolution::{DisplayMode, ModeRequest, Scaling, normalize_
 use windows::Win32::Devices::Display::{
     DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE,
     DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE,
-    DISPLAYCONFIG_DEVICE_INFO_TYPE, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
-    DISPLAYCONFIG_SCALING, DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX,
-    DISPLAYCONFIG_SCALING_CENTERED, DISPLAYCONFIG_SCALING_CUSTOM, DISPLAYCONFIG_SCALING_IDENTITY,
-    DISPLAYCONFIG_SCALING_PREFERRED, DISPLAYCONFIG_SCALING_STRETCHED,
-    DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE, DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE_0,
-    DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_PREFERRED_MODE,
-    DisplayConfigSetDeviceInfo, SDC_ALLOW_CHANGES, SDC_APPLY, SDC_USE_SUPPLIED_DISPLAY_CONFIG,
-    SetDisplayConfig,
+    DISPLAYCONFIG_DEVICE_INFO_TYPE, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
+    DISPLAYCONFIG_MODE_INFO_TYPE_TARGET, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SCALING,
+    DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX, DISPLAYCONFIG_SCALING_CENTERED,
+    DISPLAYCONFIG_SCALING_CUSTOM, DISPLAYCONFIG_SCALING_IDENTITY, DISPLAYCONFIG_SCALING_PREFERRED,
+    DISPLAYCONFIG_SCALING_STRETCHED, DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE,
+    DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE_0, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+    DISPLAYCONFIG_TARGET_PREFERRED_MODE, DisplayConfigSetDeviceInfo, SDC_ALLOW_CHANGES, SDC_APPLY,
+    SDC_USE_SUPPLIED_DISPLAY_CONFIG, SDC_VALIDATE, SET_DISPLAY_CONFIG_FLAGS, SetDisplayConfig,
 };
 use windows::Win32::Foundation::{ERROR_SUCCESS, LUID, POINTL};
 use windows::Win32::Graphics::Gdi::{
@@ -154,9 +154,28 @@ pub fn apply_temporary(gdi_name: &str, request: &ModeRequest) -> WinResult<()> {
     change_settings(gdi_name, Some(&devmode_for(request)), CDS_FULLSCREEN)
 }
 
-/// Vuelve al modo guardado en Windows.
+/// Vuelve al modo guardado en Windows **solo en esta pantalla**: devuelve el
+/// escritorio a la resolución guardada por CCD (deshace el escalado por GPU sin
+/// tocar las otras pantallas) y después aplica el modo clásico del registro.
 pub fn revert_to_saved(gdi_name: &str) -> WinResult<()> {
-    change_settings(gdi_name, None, CDS_TYPE(0))
+    let ccd = saved_mode(gdi_name).and_then(|saved| {
+        let (mut paths, mut modes, index) = find_path(gdi_name)?;
+        let (source, _) =
+            mode_indexes(&paths[index], &modes).ok_or(WinError::Unsupported("display modes"))?;
+        modes[source].Anonymous.sourceMode.width = saved.width;
+        modes[source].Anonymous.sourceMode.height = saved.height;
+        paths[index].targetInfo.scaling = DISPLAYCONFIG_SCALING_PREFERRED;
+        set_config(
+            &paths,
+            &modes,
+            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
+        )
+    });
+    let classic = change_settings(gdi_name, None, CDS_TYPE(0));
+    match (ccd, classic) {
+        (_, Ok(())) | (Ok(()), Err(_)) => Ok(()),
+        (Err(_), Err(error)) => Err(error),
+    }
 }
 
 /// La ruta de CCD de una pantalla, con toda la configuración activa.
@@ -216,15 +235,21 @@ pub fn scaling(gdi_name: &str) -> WinResult<Scaling> {
 pub fn set_scaling(gdi_name: &str, scaling: Scaling) -> WinResult<()> {
     let (mut paths, modes, index) = find_path(gdi_name)?;
     paths[index].targetInfo.scaling = to_ccd(scaling);
+    set_config(
+        &paths,
+        &modes,
+        SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
+    )
+}
+
+fn set_config(
+    paths: &[DISPLAYCONFIG_PATH_INFO],
+    modes: &[DISPLAYCONFIG_MODE_INFO],
+    flags: SET_DISPLAY_CONFIG_FLAGS,
+) -> WinResult<()> {
     // SAFETY: las rutas y los modos vienen de QueryDisplayConfig y siguen
     // vivos durante la llamada.
-    let result = unsafe {
-        SetDisplayConfig(
-            Some(&paths),
-            Some(&modes),
-            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
-        )
-    };
+    let result = unsafe { SetDisplayConfig(Some(paths), Some(modes), flags) };
     if result == ERROR_SUCCESS.0 as i32 {
         Ok(())
     } else {
@@ -235,9 +260,122 @@ pub fn set_scaling(gdi_name: &str, scaling: Scaling) -> WinResult<()> {
     }
 }
 
-/// Aplica el modo temporal y, si el escalado no quedó como se pidió, lo pide
+/// Lo que de verdad pasa en una pantalla: resolución del escritorio (fuente),
+/// resolución que le llega al monitor (destino) y escalado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScaledState {
+    pub source: (u32, u32),
+    pub target: (u32, u32),
+    pub scaling: Scaling,
+}
+
+/// Índices de los modos de fuente y destino de una ruta (si son válidos).
+fn mode_indexes(
+    path: &DISPLAYCONFIG_PATH_INFO,
+    modes: &[DISPLAYCONFIG_MODE_INFO],
+) -> Option<(usize, usize)> {
+    // SAFETY: sin QDC_VIRTUAL_MODE_AWARE, el índice es el campo entero de la unión.
+    let (source, target) = unsafe {
+        (
+            path.sourceInfo.Anonymous.modeInfoIdx as usize,
+            path.targetInfo.Anonymous.modeInfoIdx as usize,
+        )
+    };
+    let ok = modes
+        .get(source)
+        .is_some_and(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
+        && modes
+            .get(target)
+            .is_some_and(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_TARGET);
+    ok.then_some((source, target))
+}
+
+/// Estado actual de la pantalla según CCD.
+pub fn scaled_state(gdi_name: &str) -> WinResult<ScaledState> {
+    let (paths, modes, index) = find_path(gdi_name)?;
+    let (source, target) =
+        mode_indexes(&paths[index], &modes).ok_or(WinError::Unsupported("display modes"))?;
+    // SAFETY: los tipos se comprobaron en `mode_indexes`.
+    let (src, tgt) = unsafe {
+        (
+            modes[source].Anonymous.sourceMode,
+            modes[target]
+                .Anonymous
+                .targetMode
+                .targetVideoSignalInfo
+                .activeSize,
+        )
+    };
+    Ok(ScaledState {
+        source: (src.width, src.height),
+        target: (tgt.cx, tgt.cy),
+        scaling: from_ccd(paths[index].targetInfo.scaling),
+    })
+}
+
+/// Estira con la **placa de video**: cambia solo la resolución del escritorio y
+/// deja la señal del monitor en su resolución nativa y sus Hz. Así el resultado
+/// no depende del monitor (que, si recibe una resolución baja, la centra con
+/// barras o recorta los bordes según la marca). Temporal: no se guarda.
+pub fn apply_gpu_scaled(gdi_name: &str, request: &ModeRequest) -> WinResult<()> {
+    let (mut paths, mut modes, index) = find_path(gdi_name)?;
+    let (source, target) =
+        mode_indexes(&paths[index], &modes).ok_or(WinError::Unsupported("display modes"))?;
+    let native = native_mode(gdi_name);
+    // SAFETY: los tipos se comprobaron en `mode_indexes`.
+    let active = unsafe {
+        modes[target]
+            .Anonymous
+            .targetMode
+            .targetVideoSignalInfo
+            .activeSize
+    };
+    if let Some(native) = native
+        && (active.cx, active.cy) != (native.width, native.height)
+    {
+        // Quedó una señal baja de un cambio anterior: se vuelve a la nativa.
+        let mut info = DISPLAYCONFIG_TARGET_PREFERRED_MODE::default();
+        let target_info = paths[index].targetInfo;
+        if device_info(
+            &mut info,
+            DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE,
+            target_info.adapterId,
+            target_info.id,
+        ) {
+            modes[target].Anonymous.targetMode = info.targetMode;
+        }
+    }
+    // Escribir un campo de una unión es seguro: solo leerlo exige `unsafe`.
+    modes[source].Anonymous.sourceMode.width = request.width;
+    modes[source].Anonymous.sourceMode.height = request.height;
+    paths[index].targetInfo.scaling = to_ccd(request.scaling);
+    set_config(
+        &paths,
+        &modes,
+        SDC_VALIDATE | SDC_USE_SUPPLIED_DISPLAY_CONFIG,
+    )?;
+    set_config(
+        &paths,
+        &modes,
+        SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
+    )
+}
+
+/// Aplica el modo. Para estirar, centrar o mantener el aspecto lo hace primero
+/// con la placa de video (señal nativa al monitor); si el driver no acepta esa
+/// resolución por ese camino, usa el cambio de modo clásico y pide el escalado
 /// por CCD. Devuelve el escalado que informa Windows al final.
 pub fn apply_scaled(gdi_name: &str, request: &ModeRequest) -> WinResult<Scaling> {
+    let scaled = matches!(
+        request.scaling,
+        Scaling::Stretched | Scaling::AspectRatio | Scaling::Centered
+    );
+    if scaled && apply_gpu_scaled(gdi_name, request).is_ok() {
+        let state = scaled_state(gdi_name)?;
+        if state.source == (request.width, request.height) {
+            return Ok(state.scaling);
+        }
+    }
     apply_temporary(gdi_name, request)?;
     let wanted = request.scaling;
     let mut current = scaling(gdi_name).unwrap_or_default();

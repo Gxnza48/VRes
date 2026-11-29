@@ -4,6 +4,18 @@ Todos los cambios importantes de VRes se documentan acá. El formato sigue [Keep
 
 ## [Sin publicar]
 
+## [0.12.1] - 2026-11-29
+
+### Corregido
+
+- **Resolución estirada que a veces cortaba el juego o dejaba bordes negros.** Antes VRes le mandaba la resolución baja al monitor y cada monitor la escalaba a su manera: algunos recortaban los bordes. Ahora estira la **placa de video**: el monitor sigue recibiendo su resolución nativa y sus Hz, y la imagen ocupa toda la pantalla, igual en NVIDIA, AMD e Intel. Si el driver no acepta ese camino para una resolución, VRes usa el método anterior como respaldo.
+- Al volver de la resolución estirada, VRes restaura solo esa pantalla y no toca las demás.
+
+### Agregado
+
+- `vres-cli amd-scaling --display N [on|off]`: muestra o cambia el escalado por GPU de AMD.
+- `vres-cli mode set` informa la resolución del escritorio y la que le llega al monitor.
+
 ## [0.12.0] - 2026-11-29
 
 ### Agregado
